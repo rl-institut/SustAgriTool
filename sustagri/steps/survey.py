@@ -131,8 +131,7 @@ def get_shared_subquestions(subquestions):
     shared_subquestions_mapping = {}
 
     for k, v in subquestions.items():
-        if not isinstance(v, list):
-            vals = v if isinstance(v, list) else [v]
+        vals = v if isinstance(v, list) else [v]
         for sq in vals:
             if sq in shared_subquestions_mapping:
                 shared_subquestions_mapping[sq].append(k)
