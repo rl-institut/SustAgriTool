@@ -47,6 +47,18 @@ class Project(models.Model):
         return model_to_dict(self, exclude=["id"])  # , "user", "viewers"])
 
 
+class Plot(models.Model):
+    project = models.ForeignKey(
+        Project,
+        on_delete=models.CASCADE,
+        related_name="plots",
+    )
+    geometry = models.JSONField()
+
+    def __str__(self):
+        return f"{self.__class__.__name__} {self.pk}"
+
+
 class Timeseries(models.Model):
     name = models.CharField(max_length=120, blank=True, default="")
     project = models.ForeignKey(
