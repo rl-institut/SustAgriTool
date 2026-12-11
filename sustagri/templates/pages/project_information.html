@@ -6,9 +6,13 @@
 {% block head_block %}
   <link rel="stylesheet"
         href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <link rel="stylesheet"
+        href="https://unpkg.com/@geoman-io/leaflet-geoman-free@2.18.3/dist/leaflet-geoman.css" />
 {% endblock head_block %}
 {% block start_body_scripts %}
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://unpkg.com/@geoman-io/leaflet-geoman-free@2.18.3/dist/leaflet-geoman.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@turf/turf@7.2.0/turf.min.js"></script>
 {% endblock start_body_scripts %}
 {% block progression_content %}
   <!-- This section may become a partial to be included on all pages -->
@@ -19,7 +23,7 @@
         annnnnndddd hyphenation look like...
       {% endblocktranslate %}
   </section>
-  <div x-data="locationPicker()">
+  <div x-data="projectMap()">
     <section class="grid grid-cols-1 gap-6 md:grid-cols-2 md:items-stretch">
       <div>
         <form method="post" id="project-information-form">
@@ -27,142 +31,316 @@
           {{ form | crispy }}
         </form>
       </div>
-      <div class="min-h-[500px]">
-        <div id="mapid" class="h-full w-full rounded-lg"></div>
-        <script>
-          function locationPicker() {
-            return {
-              latitude: null,
-              longitude: null,
-              altitude: null,
-
-              map: null,
-              marker: null,
-              syncTimeout: null,
-
-              init() {
-                // Read existing Django form values before initializing the map.
-                const latInput = document.getElementById("id_latitude");
-                const lonInput = document.getElementById("id_longitude");
-                const altInput = document.getElementById("id_altitude");
-
-                if (latInput.value !== "") {
-                  this.latitude = Number(latInput.value);
-                }
-
-                if (lonInput.value !== "") {
-                  this.longitude = Number(lonInput.value);
-                }
-
-                if (altInput && altInput.value !== "") {
-                  this.altitude = Number(altInput.value);
-                }
-
-                // Default map view: Centre of the mediterranian
-                let center = [35, 18];
-                let zoom = 4;
-
-                // Use stored coordinates when available
-                if (this.hasValidCoordinates()) {
-                  center = [this.latitude, this.longitude];
-                  zoom = 10;
-                }
-
-                this.map = L.map("mapid").setView(center, zoom);
-
-                L.tileLayer(
-                  "https://api.mapbox.com/styles/v1/mapbox/streets-v12/tiles/512/{z}/{x}/{y}?access_token={{ MAPBOX_ACCESS_TOKEN }}", {
-                    tileSize: 512,
-                    zoomOffset: -1,
-                    maxZoom: 19,
-                    attribution: '&copy; OpenStreetMap contributors &copy; Mapbox'
-                  }
-                ).addTo(this.map);
-
-                // Existing project: show its marker immediately.
-                if (this.hasValidCoordinates()) {
-                  this.setMarker();
-                }
-
-                // Map → form
-                this.map.on("click", (event) => {
-                  this.latitude = Number(event.latlng.lat.toFixed(6));
-                  this.longitude = Number(event.latlng.lng.toFixed(6));
-
-                  this.setMarker();
-                  this.updateAltitude();
-                });
-
-                // Form → map
-                this.$watch("latitude", () => this.scheduleCoordinateUpdate());
-                this.$watch("longitude", () => this.scheduleCoordinateUpdate());
-              },
-
-              hasValidCoordinates() {
-                return (
-                  Number.isFinite(this.latitude) &&
-                  Number.isFinite(this.longitude) &&
-                  this.latitude >= -90 &&
-                  this.latitude <= 90 &&
-                  this.longitude >= -180 &&
-                  this.longitude <= 180
-                );
-              },
-
-              setMarker() {
-                if (!this.hasValidCoordinates()) {
-                  return;
-                }
-
-                const position = [this.latitude, this.longitude];
-
-                if (this.marker) {
-                  this.marker.setLatLng(position);
-                } else {
-                  this.marker = L.marker(position).addTo(this.map);
-                }
-              },
-
-              scheduleCoordinateUpdate() {
-                clearTimeout(this.syncTimeout);
-
-                this.syncTimeout = setTimeout(() => {
-                  if (!this.hasValidCoordinates()) {
-                    return;
-                  }
-
-                  this.setMarker();
-                  this.map.panTo([this.latitude, this.longitude]);
-                  this.updateAltitude();
-                }, 400);
-              },
-
-              async updateAltitude() {
-                if (!this.hasValidCoordinates()) {
-                  return;
-                }
-
-                try {
-                  const response = await fetch(
-                    `https://api.open-meteo.com/v1/elevation?latitude=${this.latitude}&longitude=${this.longitude}`
-                  );
-
-                  if (!response.ok) {
-                    throw new Error("Elevation request failed");
-                  }
-
-                  const data = await response.json();
-
-                  this.altitude = data.elevation[0];
-                } catch (error) {
-                  console.error("Could not retrieve elevation:", error);
-                }
-              }
-            };
-          }
-        </script>
+      <div class="flex flex-col gap-4">
+        <div class="flex flex-wrap gap-2">
+          <button type="button"
+                  @click="setMode('location')"
+                  :class="mode === 'location' ? 'bg-blue-600 text-white' : 'bg-gray-100 text-gray-700'"
+                  class="rounded-md px-4 py-2">{% translate "Set location" %}</button>
+          <button type="button"
+                  @click="setMode('draw')"
+                  :class="mode === 'draw' ? 'bg-blue-600 text-white' : 'bg-gray-100 text-gray-700'"
+                  class="rounded-md px-4 py-2">{% translate "Draw plots" %}</button>
+        </div>
+        <div id="mapid" class="min-h-[500px] flex-1 w-full rounded-lg"></div>
+        <p x-cloak
+           x-show="plotError === 'overlap'"
+           role="alert"
+           class="text-sm text-red-600">{% translate "Plots must not overlap." %}</p>
+        <div>
+          <h3 class="font-semibold">
+            {% translate "Project plots" %}
+            (<span x-text="plots.length"></span>)
+          </h3>
+          <p x-show="plots.length === 0" class="mt-2 text-sm text-gray-500">{% translate "No plots drawn yet." %}</p>
+          <ul class="mt-2 divide-y divide-gray-200">
+            <template x-for="plot in plots" :key="plot.id">
+              <li class="flex items-center justify-between py-2">
+                <span x-text="plot.name"></span>
+                <div class="flex items-center gap-2">
+                  <button type="button"
+                          x-show="selectedPlotId !== plot.id"
+                          @click="setMode('edit', plot.id)"
+                          class="rounded-md bg-gray-100 px-3 py-1 text-sm">{% translate "Edit" %}</button>
+                  <button type="button"
+                          x-show="selectedPlotId === plot.id"
+                          @click="setMode('location')"
+                          class="rounded-md bg-blue-600 px-3 py-1 text-sm text-white">
+                    {% translate "Finish editing" %}
+                  </button>
+                  <button type="button"
+                          @click="deletePlot(plot.id)"
+                          class="rounded-md bg-red-100 px-3 py-1 text-sm text-red-700">
+                    {% translate "Delete" %}
+                  </button>
+                </div>
+              </li>
+            </template>
+          </ul>
+        </div>
       </div>
     </section>
+    <script>
+      function projectMap() {
+        return {
+          mode: "location",
+
+          latitude: null,
+          longitude: null,
+
+          map: null,
+          marker: null,
+          syncTimeout: null,
+
+          plotLayers: null,
+          plots: [],
+          nextPlotId: 1,
+          selectedPlotId: null,
+          plotError: null,
+          originalPlotCoordinates: null,
+
+          init() {
+            // Read existing Django form values before initializing the map.
+            const latInput = document.getElementById("id_latitude");
+            const lonInput = document.getElementById("id_longitude");
+
+            if (latInput.value !== "") {
+              this.latitude = Number(latInput.value);
+            }
+
+            if (lonInput.value !== "") {
+              this.longitude = Number(lonInput.value);
+            }
+
+            // Default map view: Centre of the mediterranian
+            let center = [35, 18];
+            let zoom = 4;
+
+            // Use stored coordinates when available
+            if (this.hasValidCoordinates()) {
+              center = [this.latitude, this.longitude];
+              zoom = 10;
+            }
+
+            this.map = L.map("mapid").setView(center, zoom);
+            this.plotLayers = L.featureGroup().addTo(this.map);
+
+            L.tileLayer(
+              "https://api.mapbox.com/styles/v1/mapbox/streets-v12/tiles/512/{z}/{x}/{y}?access_token={{ MAPBOX_ACCESS_TOKEN }}", {
+                tileSize: 512,
+                zoomOffset: -1,
+                maxZoom: 19,
+                attribution: '&copy; OpenStreetMap contributors &copy; Mapbox'
+              }
+            ).addTo(this.map);
+
+            // Existing project: show its marker immediately.
+            if (this.hasValidCoordinates()) {
+              this.setMarker();
+            }
+
+            // Map → form
+            this.map.on("click", (event) => {
+              if (this.mode !== "location") {
+                return;
+              }
+              this.latitude = Number(event.latlng.lat.toFixed(6));
+              this.longitude = Number(event.latlng.lng.toFixed(6));
+              this.setMarker();
+            });
+
+            // Form → map
+            this.$watch("latitude", () => this.scheduleCoordinateUpdate());
+            this.$watch("longitude", () => this.scheduleCoordinateUpdate());
+
+            // Register completed polygons
+            this.map.on("pm:create", (event) => {
+              this.onPlotCreated(event);
+            });
+          },
+
+          setMode(mode, plotId = null) {
+            if (
+              this.mode === mode &&
+              this.selectedPlotId === plotId
+            ) {
+              return;
+            }
+
+            // Retrieve the target layer before changing modes.
+            const targetLayer = mode === "edit" ?
+              this.getPlotLayer(plotId) :
+              null;
+
+            if (mode === "edit" && !targetLayer) {
+              return;
+            }
+
+            // Deactivate drawing.
+            this.map.pm.disableDraw();
+
+            // Deactivate editing of the previously selected plot.
+            if (this.selectedPlotId !== null) {
+              const layer = this.getPlotLayer(this.selectedPlotId);
+
+              if (layer) {
+                layer.pm.disable();
+
+                this.plotError = null;
+
+                if (this.hasPlotOverlap(layer)) {
+                  layer.setLatLngs(
+                    L.GeoJSON.coordsToLatLngs(
+                      this.originalPlotCoordinates, 1
+                    )
+                  );
+
+                  this.plotError = "overlap";
+                }
+              }
+
+              this.originalPlotCoordinates = null;
+            }
+
+            // Update state.
+            this.mode = mode;
+            this.selectedPlotId = plotId;
+
+            if (mode === "draw") {
+              this.map.pm.enableDraw("Polygon", {
+                continueDrawing: true,
+                snappable: false,
+                allowSelfIntersection: false,
+              });
+            }
+
+            if (mode === "edit") {
+              this.originalPlotCoordinates = structuredClone(
+                targetLayer.toGeoJSON(false).geometry.coordinates
+              );
+
+              this.plotError = null;
+
+              targetLayer.pm.enable({
+                snappable: false,
+                allowSelfIntersection: false,
+              });
+            }
+          },
+
+          hasValidCoordinates() {
+            return (
+              Number.isFinite(this.latitude) &&
+              Number.isFinite(this.longitude) &&
+              this.latitude >= -90 &&
+              this.latitude <= 90 &&
+              this.longitude >= -180 &&
+              this.longitude <= 180
+            );
+          },
+
+          setMarker() {
+            if (!this.hasValidCoordinates()) {
+              return;
+            }
+
+            const position = [this.latitude, this.longitude];
+
+            if (this.marker) {
+              this.marker.setLatLng(position);
+            } else {
+              this.marker = L.marker(position, {
+                pmIgnore: true
+              }).addTo(this.map);
+            }
+          },
+
+          scheduleCoordinateUpdate() {
+            clearTimeout(this.syncTimeout);
+
+            this.syncTimeout = setTimeout(() => {
+              if (!this.hasValidCoordinates()) {
+                return;
+              }
+
+              this.setMarker();
+              this.map.panTo([this.latitude, this.longitude]);
+            }, 400);
+          },
+
+          onPlotCreated(event) {
+            if (event.shape !== "Polygon") {
+              return;
+            }
+
+            const layer = event.layer;
+
+            this.plotError = null;
+
+            if (this.hasPlotOverlap(layer)) {
+              layer.remove();
+              this.plotError = "overlap";
+              return;
+            }
+
+            const plotId = this.nextPlotId++;
+
+            layer.plotId = plotId;
+
+            this.plotLayers.addLayer(layer);
+
+            this.plots.push({
+              id: plotId,
+              name: `Plot ${plotId}`,
+            });
+          },
+
+          hasPlotOverlap(layer) {
+            const candidate = layer.toGeoJSON();
+
+            return Alpine.raw(this.plotLayers)
+              .getLayers()
+              .some(existingLayer => {
+                if (existingLayer === layer) {
+                  return false;
+                }
+
+                const existing = existingLayer.toGeoJSON();
+
+                const intersection = turf.intersect(
+                  turf.featureCollection([candidate, existing])
+                );
+
+                return intersection !== null;
+              });
+          },
+
+          getPlotLayer(plotId) {
+            return this.plotLayers
+              .getLayers()
+              .find(layer => layer.plotId === plotId);
+          },
+
+          deletePlot(plotId) {
+            const layer = this.getPlotLayer(plotId);
+
+            if (!layer) {
+              return;
+            }
+
+            if (this.selectedPlotId === plotId) {
+              this.setMode("location");
+            }
+
+            this.plotLayers.removeLayer(layer);
+
+            this.plots = this.plots.filter(
+              plot => plot.id !== plotId
+            );
+          },
+        };
+      }
+    </script>
   </div>
 {% endblock progression_content %}
 {% block next_btn %}

@@ -47,6 +47,18 @@ class Project(models.Model):
         return model_to_dict(self, exclude=["id"])  # , "user", "viewers"])
 
 
+class Plot(models.Model):
+    project = models.ForeignKey(
+        Project,
+        on_delete=models.CASCADE,
+        related_name="plots",
+    )
+    geometry = models.JSONField()
+
+    def __str__(self):
+        return f"{self.__class__.__name__} {self.pk}"
+
+
 class Timeseries(models.Model):
     name = models.CharField(max_length=120, blank=True, default="")
     project = models.ForeignKey(
@@ -94,7 +106,7 @@ class SurveyQuestion(models.Model):
     )
 
     def __str__(self):
-        return self.name
+        return f"{self.__class__.__name__} {self.pk}"
 
     @property
     def id(self):
@@ -121,7 +133,7 @@ class SurveyAnswer(models.Model):
     project_id = models.IntegerField(null=False)
 
     def __str__(self):
-        return self.name
+        return f"{self.__class__.__name__} {self.pk}"
 
     def export(self, *, ignore_empty=False):
         if ignore_empty is True and self.value is None:
