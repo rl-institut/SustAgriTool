@@ -82,7 +82,7 @@ def site_conditions(request, proj_id):
         "step_list": step_list,
     }
 
-    if request.GET:
+    if request.method == "GET":
         timeseries = get_weather_data(proj_id, raw=False)
 
         # TODO: Retrieve timestamps from weather data directly

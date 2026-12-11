@@ -76,4 +76,4 @@ def get_weather_data(proj_id, *, raw=True):
             )
             ts.save()
         qs_ts = Timeseries.objects.filter(project=project)
-    return {ts.name: ts.array for ts in qs_ts}
+    return {ts.name: ts.values for ts in qs_ts}  # noqa: PD011
