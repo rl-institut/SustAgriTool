@@ -94,7 +94,7 @@ class SurveyQuestion(models.Model):
     )
 
     def __str__(self):
-        return self.name
+        return f"{self.__class__.__name__} {self.pk}"
 
     @property
     def id(self):
@@ -121,7 +121,7 @@ class SurveyAnswer(models.Model):
     project_id = models.IntegerField(null=False)
 
     def __str__(self):
-        return self.name
+        return f"{self.__class__.__name__} {self.pk}"
 
     def export(self, *, ignore_empty=False):
         if ignore_empty is True and self.value is None:
