@@ -12,7 +12,7 @@
       <span aria-hidden="true">☰</span>
     </button>
     <a href="{% url 'projects:home' %}">
-      <img src="{% static 'assets/logos/SustAgriTool.svg' %}"
+      <img src="{% static 'images/logos/nologo.svg' %}"
            alt="SustAgriTool Logo" />
     </a>
     <!-- check this screen-size dependant behaviour -->
@@ -45,7 +45,7 @@
                     @click="profileOpen = !profileOpen"
                     :aria-expanded="profileOpen"
                     aria-label="{% translate 'User menu' %}">
-              <img src="{% static 'assets/icons/i_profile.svg' %}"
+              <img src="{% static 'images/icons/i_profile.svg' %}"
                    alt=""
                    class="size-6"
                    aria-hidden="true" />

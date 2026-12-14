@@ -22,7 +22,7 @@
           sizes="16x16"
           href="{% static 'images/favicons/favicon.ico' %}" />
     <!-- manifest: again used to put webapp on homescreen as pseudo app, verify manifest file -->
-    <link rel="manifest" href="{% static 'assets/favicon/site.webmanifest' %}" />
+    <link rel="manifest" href="{% static 'images/favicons/site.webmanifest' %}" />
     <!-- overarching style for some browsers, adapt content later -->
     <meta name="theme-color" content="#ffffff" />
     <!-- use CDN instead of static file? -->
@@ -55,7 +55,7 @@
     {% block footer %}
       <footer class="mx-auto flex max-w-7xl items-center justify-between px-4 py-3 sm:px-6 lg:px-8">
         <a href="{% url 'projects:home' %}">
-          <img src="{% static 'assets/logos/SustAgriTool.svg' %}"
+          <img src="{% static 'images/logos/nologo.svg' %}"
                alt="SustAgriTool Logo" />
         </a>
         <div>
